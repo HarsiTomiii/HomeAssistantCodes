@@ -19,6 +19,7 @@ If you add a light group, then the group will be handled as 1 light, so the indi
 You can add 7 different colors to the loop.<br>
 Leave empty the ones you don't need.<br>
 Colors need to be in XY format. This is the only way to avoid white transition.<br>
+(An RGB value `[r, g, b]` is also accepted — it is converted to XY before it is sent — but XY gives you the exact Hue colour.)<br>
 Use a color converter, like this: https://viereck.ch/hue-xy-rgb/<br>
 Then write your color like the snip shows<br>
 ````
@@ -42,7 +43,7 @@ Transition time in seconds between switching from one color to another<br>
 
 ### Exit scene
 An exit scene. When the input boolean is no longer on, the automation exits to this scene.<br>
-If left empty, then it jus simply stops and the lights stay the way they were at the time of the switch off.<br>
+If left empty, then it just simply stops and the lights stay the way they were at the time of the switch off.<br>
 
 <img width="954" height="96" alt="image" src="https://github.com/user-attachments/assets/9588c3eb-7733-4496-948c-cabfb5f1e2ee" />
 

@@ -5,10 +5,13 @@ blueprint:
     through the selected colors, with optional conditions and a final scene.
 
     COLORS:
-    - Use the color picker to choose up to 7 colors.
-    - Colors 4–7 default to black. Leave them black to exclude them from the cycle.
-    - Choose vivid, saturated colors for the best effect.
-    - Lights transition along the color wheel perimeter, never through white.
+    - Up to 7 colors in XY format: [x, y] (e.g. from https://viereck.ch/hue-xy-rgb/).
+      The lights are sent xy_color, like the Hue app does, so a transition moves
+      straight across the colour space instead of through white.
+    - An RGB value [r, g, b] also works; it is converted to XY first.
+    - Colors 4–7 are empty by default. Leave a color empty ([] or [0, 0, 0]) to skip it.
+    - Choose vivid, saturated colors, and order them so neighbours are close on
+      the colour wheel (e.g. red → orange → green) for the smoothest fades.
 
     BEHAVIOR:
     - Each light cycles through colors sequentially, offset from its neighbors,
@@ -32,39 +35,46 @@ blueprint:
 
     color_1:
       name: Color 1
-      default: [255, 0, 0]
+      description: XY as [x, y] (or RGB as [r, g, b]).
+      default: [0.675, 0.322]
       selector:
-        color_rgb:
+        object:
     color_2:
       name: Color 2
-      default: [0, 200, 0]
+      description: XY as [x, y] (or RGB as [r, g, b]).
+      default: [0.214, 0.709]
       selector:
-        color_rgb:
+        object:
     color_3:
       name: Color 3
-      default: [0, 0, 255]
+      description: XY as [x, y] (or RGB as [r, g, b]).
+      default: [0.153, 0.048]
       selector:
-        color_rgb:
+        object:
     color_4:
-      name: Color 4 (leave black to skip)
-      default: [0, 0, 0]
+      name: Color 4 (leave empty to skip)
+      description: XY as [x, y] (or RGB as [r, g, b]).
+      default: []
       selector:
-        color_rgb:
+        object:
     color_5:
-      name: Color 5 (leave black to skip)
-      default: [0, 0, 0]
+      name: Color 5 (leave empty to skip)
+      description: XY as [x, y] (or RGB as [r, g, b]).
+      default: []
       selector:
-        color_rgb:
+        object:
     color_6:
-      name: Color 6 (leave black to skip)
-      default: [0, 0, 0]
+      name: Color 6 (leave empty to skip)
+      description: XY as [x, y] (or RGB as [r, g, b]).
+      default: []
       selector:
-        color_rgb:
+        object:
     color_7:
-      name: Color 7 (leave black to skip)
-      default: [0, 0, 0]
+      name: Color 7 (leave empty to skip)
+      description: XY as [x, y] (or RGB as [r, g, b]).
+      default: []
       selector:
-        color_rgb:
+        object:
 
     condition_entity:
       name: Condition Entity (Optional)
@@ -125,6 +135,10 @@ triggers:
   - trigger: homeassistant
     event: start
     id: start_scene
+  - alias: Resume after an automation reload (a reload stops the running loop, the toggle stays on)
+    trigger: event
+    event_type: automation_reloaded
+    id: start_scene
 
 conditions: []
 
@@ -155,46 +169,45 @@ actions:
                     sequence:
                       - variables:
                           available_colors: >-
-                            {% set colors = [] %}
-                            {% if color_1 | max > 0 %}{% set colors = colors + [color_1] %}{% endif %}
-                            {% if color_2 | max > 0 %}{% set colors = colors + [color_2] %}{% endif %}
-                            {% if color_3 | max > 0 %}{% set colors = colors + [color_3] %}{% endif %}
-                            {% if color_4 | max > 0 %}{% set colors = colors + [color_4] %}{% endif %}
-                            {% if color_5 | max > 0 %}{% set colors = colors + [color_5] %}{% endif %}
-                            {% if color_6 | max > 0 %}{% set colors = colors + [color_6] %}{% endif %}
-                            {% if color_7 | max > 0 %}{% set colors = colors + [color_7] %}{% endif %}
-                            {{ colors }}
+                            {%- macro to_xy(c) -%}
+                              {%- if c | length == 2 -%}
+                                {{ [c[0] | float, c[1] | float] }}
+                              {%- else -%}
+                                {%- set ns = namespace(lin=[]) -%}
+                                {%- for v in c[:3] -%}
+                                  {%- set v = (v | float) / 255.0 -%}
+                                  {%- set ns.lin = ns.lin + [((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92] -%}
+                                {%- endfor -%}
+                                {%- set r, g, b = ns.lin[0], ns.lin[1], ns.lin[2] -%}
+                                {%- set X = r * 0.4124 + g * 0.3576 + b * 0.1805 -%}
+                                {%- set Y = r * 0.2126 + g * 0.7152 + b * 0.0722 -%}
+                                {%- set Z = r * 0.0193 + g * 0.1192 + b * 0.9505 -%}
+                                {%- set sum = X + Y + Z -%}
+                                {{ [(X / sum) | round(4), (Y / sum) | round(4)] if sum > 0 else [0.3127, 0.329] }}
+                              {%- endif -%}
+                            {%- endmacro -%}
+                            {%- set ns = namespace(colors=[]) -%}
+                            {%- for c in [color_1, color_2, color_3, color_4, color_5, color_6, color_7] -%}
+                              {%- if c is iterable and c is not string and c | length in [2, 3] and c | max > 0 -%}
+                                {%- set ns.colors = ns.colors + [to_xy(c) | from_json] -%}
+                              {%- endif -%}
+                            {%- endfor -%}
+                            {{ ns.colors }}
                           cycle_step: "{{ (as_timestamp(now()) / (transition_time + 1)) | int }}"
                           random_transition: >-
                             {{ (transition_time - 1 + (range(0, 200) | random) / 100) | round(2) }}
                       - variables:
-                          selected_hs: >-
+                          selected_xy: >-
                             {% set idx = ((cycle_step | int + repeat.index - 1) % (available_colors | length)) | int %}
-                            {% set rgb = available_colors[idx] %}
-                            {% set r = rgb[0] / 255.0 %}
-                            {% set g = rgb[1] / 255.0 %}
-                            {% set b = rgb[2] / 255.0 %}
-                            {% set cmax = [r, g, b] | max %}
-                            {% set cmin = [r, g, b] | min %}
-                            {% set delta = cmax - cmin %}
-                            {% set ns = namespace(h=0) %}
-                            {% if delta > 0 %}
-                              {% if cmax == r %}
-                                {% set ns.h = (60 * (((g - b) / delta) % 6) + 360) % 360 %}
-                              {% elif cmax == g %}
-                                {% set ns.h = 60 * ((b - r) / delta + 2) %}
-                              {% else %}
-                                {% set ns.h = 60 * ((r - g) / delta + 4) %}
-                              {% endif %}
-                            {% endif %}
-                            {% set s = 0 if cmax == 0 else (delta / cmax * 100) %}
-                            {{ [ns.h | round(1), s | round(1)] }}
-                      - service: light.turn_on
+                            {{ available_colors[idx] }}
+                      - alias: Next colour (one offline light must not stop the scene)
+                        action: light.turn_on
                         target:
                           entity_id: "{{ repeat.item }}"
                         data:
                           transition: "{{ random_transition }}"
-                          hs_color: "{{ selected_hs }}"
+                          xy_color: "{{ selected_xy }}"
+                        continue_on_error: true
                       - delay:
                           seconds: "{{ stagger_time }}"
                 - delay:
@@ -206,9 +219,9 @@ actions:
           - condition: template
             value_template: "{{ final_scene != '' }}"
         sequence:
-          - service: scene.turn_on
+          - action: scene.turn_on
             target:
-              entity_id: !input final_scene
+              entity_id: "{{ final_scene }}"
             data:
               transition: 3
 
